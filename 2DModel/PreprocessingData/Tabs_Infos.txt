@@ -1,0 +1,51 @@
+# =============================================================================
+# DESCRIPTION DES TABLEAUX DU MAILLAGE 2D
+#
+# Tous les indices commencent a 0.
+# Les numeros de noeuds, d'elements et d'aretes correspondent respectivement
+# aux indices des lignes dans Nodes, Elements et Edges.
+#
+# Nodes : tableau reel de taille (nVertices, 2)
+#     Coordonnees des sommets du maillage.
+#     Nodes[i, :] = [x_i, y_i].
+#
+# Elements : tableau entier de taille (nElements, 3)
+#     Connectivite des elements triangulaires.
+#     Elements[k, :] = [node_0, node_1, node_2] contient les numeros globaux
+#     des trois sommets du triangle k, dans l'ordre fourni par FreeFEM.
+#     Leurs coordonnees sont accessibles par Nodes[Elements[k]].
+#
+# Edges : tableau entier de taille (nEdges, 2)
+#     Connectivite de toutes les aretes du maillage, interieures et de bord.
+#     Chaque arete apparait une seule fois.
+#     Edges[s, :] = [node_0, node_1] contient ses deux numeros de noeuds,
+#     ranges par ordre croissant : node_0 < node_1.
+#
+# BoundaryEdges : tableau entier de taille (nBoundaryEdges, 3)
+#     Identification des aretes de bord et de leur triangle adjacent.
+#     Chaque ligne contient [tag, edge_id, element_id] :
+#         tag        : etiquette identifiant le bord geometrique ;
+#         edge_id    : indice global de l'arete dans Edges ;
+#         element_id : indice de son unique triangle adjacent dans Elements.
+#     Dans cette geometrie :
+#         tag 1 : arc du demi-disque superieur ;
+#         tag 2 : bord horizontal du demi-disque superieur ;
+#         tag 4 : arc du demi-disque inferieur ;
+#         tag 6 : bord horizontal du demi-disque inferieur.
+#
+# InternalEdges : tableau entier de taille (nInternalEdges, 3)
+#     Identification des aretes interieures et de leurs deux triangles adjacents.
+#     Chaque ligne contient [edge_id, element_0, element_1] :
+#         edge_id   : indice global de l'arete dans Edges ;
+#         element_0 : indice du premier triangle adjacent dans Elements ;
+#         element_1 : indice du second triangle adjacent dans Elements.
+#     Convention : element_0 < element_1.
+#     Chaque arete interieure apparait une seule fois.
+#
+# Attention : l'indice d'une ligne dans BoundaryEdges ou InternalEdges
+# n'est pas le numero global de l'arete ; celui-ci est donne par edge_id.
+#
+# Relations de comptage pour ce maillage triangulaire conforme :
+#     nEdges = nBoundaryEdges + nInternalEdges
+#     3 * nElements = nBoundaryEdges + 2 * nInternalEdges
+# =============================================================================

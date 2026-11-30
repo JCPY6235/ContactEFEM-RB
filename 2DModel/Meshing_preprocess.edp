@@ -1,0 +1,342 @@
+load "medit"
+load "msh3"
+
+// ============================================================
+// I. GEOMETRIE ET MAILLAGE
+// ============================================================
+
+real initialGap = 0.1;
+
+// Dossier de sortie 
+string outputDir = "PreprocessingData/";
+
+// Demi-disque superieur.
+border Ah(t = pi, 0)
+{
+    x = cos(t);
+    y = initialGap + 1 - sin(t);
+    label = 1;
+};
+
+border Bh(t = 1, -1)
+{
+    x = t;
+    y = initialGap + 1;
+    label = 2;
+};
+
+// Demi-disque inferieur.
+border Ab(t = 0, pi)
+{
+    x = cos(t);
+    y = sin(t) - 1;
+    label = 4;
+};
+
+border Bb(t = -1, 1)
+{
+    x = t;
+    y = -1;
+    label = 6;
+};
+
+int nn = 5;
+int mm = 5;
+
+mesh Thup  = buildmesh(Ah(2 * nn) + Bh(nn));
+mesh Thlow = buildmesh(Ab(2 * mm) + Bb(mm));
+
+mesh Th = Thup + Thlow;
+
+savemesh(Th, outputDir + "contact_disks.msh");
+
+
+// ============================================================
+// II. TABLEAU DES NOEUDS
+//
+// Nodes(i, 0) : abscisse du noeud i
+// Nodes(i, 1) : ordonnee du noeud i
+// ============================================================
+
+int nVertices = Th.nv;
+
+real[int,int] Nodes(nVertices, 2);
+
+for (int i = 0; i < nVertices; i++)
+{
+    Nodes(i, 0) = Th(i).x;
+    Nodes(i, 1) = Th(i).y;
+}
+
+
+// ============================================================
+// III. TABLEAU DES ELEMENTS
+//
+// Elements(k, j) : numero global du sommet local j
+//                 du triangle k
+// ============================================================
+
+int nElements = Th.nt;
+
+int[int,int] Elements(nElements, 3);
+
+for (int k = 0; k < nElements; k++)
+{
+    for (int j = 0; j < 3; j++)
+    {
+        Elements(k, j) = int(Th[k][j]);
+    }
+}
+
+
+// ============================================================
+// IV. TABLEAU DE TOUTES LES ARETES
+//
+// Edges(s, 0) : premier noeud de l'arete globale s
+// Edges(s, 1) : second noeud de l'arete globale s
+//
+// Convention : Edges(s, 0) < Edges(s, 1)
+//
+// ElementEdges(k, e) : numero global de l'arete locale e
+//                      du triangle k
+// ============================================================
+
+// Premiere passe : compter les aretes sans doublons.
+int nEdges = 0;
+
+for (int k = 0; k < nElements; k++)
+{
+    for (int e = 0; e < 3; e++)
+    {
+        // adj() modifie son argument : utiliser une copie.
+        int adjacentEdge = e;
+        int adjacentElement = int(Th[k].adj(adjacentEdge));
+
+        // Sur le bord : adjacentElement == k.
+        // A l'interieur : compter depuis le plus petit triangle.
+        if (k <= adjacentElement)
+        {
+            nEdges++;
+        }
+    }
+}
+
+// Allocation des tableaux.
+int[int,int] Edges(nEdges, 2);
+
+int[int,int] ElementEdges(nElements, 3);
+ElementEdges = -1;
+
+// Deuxieme passe : construire les tableaux.
+int edgeCounter = 0;
+
+for (int k = 0; k < nElements; k++)
+{
+    for (int e = 0; e < 3; e++)
+    {
+        int adjacentEdge = e;
+        int adjacentElement = int(Th[k].adj(adjacentEdge));
+
+        if (k <= adjacentElement)
+        {
+            // L'arete locale e est opposee au sommet local e.
+            int i0 = Elements(k, (e + 1) % 3);
+            int i1 = Elements(k, (e + 2) % 3);
+
+            Edges(edgeCounter, 0) = min(i0, i1);
+            Edges(edgeCounter, 1) = max(i0, i1);
+
+            // Correspondance pour le triangle courant.
+            ElementEdges(k, e) = edgeCounter;
+
+            // Correspondance pour le triangle voisin,
+            // lorsqu'il s'agit d'une arete interieure.
+            if (adjacentElement != k)
+            {
+                ElementEdges(adjacentElement, adjacentEdge)
+                    = edgeCounter;
+            }
+
+            edgeCounter++;
+        }
+    }
+}
+
+assert(edgeCounter == nEdges);
+
+// Verifier que chaque arete locale possede un numero global.
+for (int k = 0; k < nElements; k++)
+{
+    for (int e = 0; e < 3; e++)
+    {
+        assert(ElementEdges(k, e) >= 0);
+    }
+}
+
+
+// ============================================================
+// V. TABLEAU GLOBAL DES ARETES DE BORD
+//
+// BoundaryEdges(b, 0) : tag du bord
+// BoundaryEdges(b, 1) : numero global de l'arete dans Edges
+// BoundaryEdges(b, 2) : numero du triangle dans Elements
+// ============================================================
+
+int nBoundaryEdges = Th.nbe;
+
+int[int,int] BoundaryEdges(nBoundaryEdges, 3);
+
+for (int b = 0; b < nBoundaryEdges; b++)
+{
+    int tag = Th.be(b).label;
+
+    int elementId = int(Th.be(b).Element);
+    int localEdge = Th.be(b).whoinElement;
+
+    // Passage de l'arete locale au numero global.
+    int edgeId = ElementEdges(elementId, localEdge);
+
+    assert(edgeId >= 0);
+
+    BoundaryEdges(b, 0) = tag;
+    BoundaryEdges(b, 1) = edgeId;
+    BoundaryEdges(b, 2) = elementId;
+}
+
+
+// ============================================================
+// VI. TABLEAU DES ARETES INTERIEURES
+//
+// InternalEdges(r, 0) : numero global de l'arete dans Edges
+// InternalEdges(r, 1) : premier triangle adjacent
+// InternalEdges(r, 2) : second triangle adjacent
+//
+// Convention : premier triangle < second triangle
+// ============================================================
+
+int nInternalEdges = nEdges - nBoundaryEdges;
+
+int[int,int] InternalEdges(nInternalEdges, 3);
+
+int internalCounter = 0;
+
+for (int k = 0; k < nElements; k++)
+{
+    for (int e = 0; e < 3; e++)
+    {
+        int adjacentEdge = e;
+        int adjacentElement = int(Th[k].adj(adjacentEdge));
+
+        // Inegalite stricte :
+        // - exclure les aretes de bord, pour lesquelles
+        //   adjacentElement == k ;
+        // - conserver une seule fois chaque arete interieure.
+        if (k < adjacentElement)
+        {
+            int edgeId = ElementEdges(k, e);
+
+            assert(edgeId >= 0);
+            assert(internalCounter < nInternalEdges);
+
+            InternalEdges(internalCounter, 0) = edgeId;
+            InternalEdges(internalCounter, 1) = k;
+            InternalEdges(internalCounter, 2) = adjacentElement;
+
+            internalCounter++;
+        }
+    }
+}
+
+assert(internalCounter == nInternalEdges);
+
+// Chaque triangle possede trois aretes.
+// Une arete interieure est partagee par deux triangles.
+assert(2 * nInternalEdges + nBoundaryEdges == 3 * nElements);
+
+
+// ============================================================
+// VII. ENREGISTREMENT DIRECT DES TABLEAUX
+//
+// Format natif FreeFEM : dimensions puis coefficients.
+// ============================================================
+
+{
+    ofstream fileNodes(outputDir + "Nodes_tab.txt");
+    fileNodes.precision(16);
+    fileNodes << Nodes << endl;
+}
+
+{
+    ofstream fileElements(outputDir + "Elements_tab.txt");
+    fileElements << Elements << endl;
+}
+
+{
+    ofstream fileEdges(outputDir + "Edges_tab.txt");
+    fileEdges << Edges << endl;
+}
+
+{
+    ofstream fileBoundary(outputDir + "BoundaryEdges_tab.txt");
+    fileBoundary << BoundaryEdges << endl;
+}
+
+{
+    ofstream fileInternal(outputDir + "InternalEdges_tab.txt");
+    fileInternal << InternalEdges << endl;
+}
+
+// ============================================================
+// VIII. ENREGISTREMENT DES EFFECTIFS ET DU GAP INITIAL
+// ============================================================
+
+{
+    ofstream fileSizes(outputDir + "SizesInfo_tab.txt");
+
+    fileSizes
+        << "# nVertices nElements nEdges"
+        << " nInternalEdges nBoundaryEdges"
+        << endl;
+
+    fileSizes << nVertices << " "
+              << nElements << " "
+              << nEdges << " "
+              << nInternalEdges << " "
+              << nBoundaryEdges << endl;
+}
+
+{
+    ofstream fileGap(outputDir + "initialGap.txt");
+    fileGap.precision(16);
+    fileGap << initialGap << endl;
+}
+
+
+// ============================================================
+// IX. ESPACE ELEMENTS FINIS POUR LE DEPLACEMENT
+// ============================================================
+
+fespace Vh(Th, [P1, P1]);
+
+Vh [uh1, uh2];
+Vh [vh1, vh2];
+
+int dof = Vh.ndof;
+
+{
+    ofstream fileDof(outputDir + "Cdof.txt");
+    fileDof << dof << endl;
+}
+
+
+// ============================================================
+//  X. AFFICHAGE DES EFFECTIFS ET DU MAILLAGE
+// ============================================================
+
+cout << "Nombre de noeuds         : " << nVertices << endl;
+cout << "Nombre d'elements        : " << nElements << endl;
+cout << "Nombre total d'aretes    : " << nEdges << endl;
+cout << "Nombre d'aretes de bord  : " << nBoundaryEdges << endl;
+cout << "Nombre de DOF           : " << dof << endl;
+
+medit("hertz_Disks", Th);
