@@ -18,8 +18,8 @@ from modules2D import (load_mesh, subdivide, compliance, assemble_S, DofMap,
                        N_P, traction_operator)
 from modules2D.shapes import SEG_T, SEG_W
 
-E = 21.5
-NU = 0.29
+E = 1.0
+NU = 0.3
 DIRICHLET_TAGS = {2, 6}
 CONTACT_TAGS = (1, 4)          # (bord haut, bord bas)
 

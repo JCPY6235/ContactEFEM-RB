@@ -39,24 +39,22 @@ border Bb(t = -1, 1)
     y = -1;
     label = 6;
 };
-
+/*
 int nn = 5, mm = 5;
 
 mesh Thup  = buildmesh(Ah(2 * nn) + Bh(nn));
 mesh Thlow = buildmesh(Ab(2 * mm) + Bb(mm));
-
-/*
-int nn=19, mm=19; 
-
-mesh Thup = buildmesh(Ah(20*nn)+Bh(nn));
-mesh Thlow = buildmesh(Ab(20*mm)+Bb(mm));
 */
+int nn=5, mm=5; 
+
+mesh Thup = buildmesh(Ah(20*nn)+Bh(10));
+mesh Thlow = buildmesh(Ab(20*mm)+Bb(10));
+
 mesh Th = Thup + Thlow;
 
 savemesh(Th, outputDir + "contact_disks.msh");
 
-//string outputDir = "PreprocessingData/";
-//mesh Th = readmesh("PreprocessingData/supermesh.msh");
+//mesh Th = readmesh("PreprocessingData/Supermesh.msh");
 
 
 

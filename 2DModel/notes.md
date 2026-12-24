@@ -23,3 +23,6 @@ def traction(tag, x, n):
 
 
 B, F, c = build_equilibrium(mesh, dm, u_D=u_D, traction=traction)
+
+
+

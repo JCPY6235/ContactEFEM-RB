@@ -67,6 +67,7 @@ class DofMap:
         print("  ddl sigma        nz  =", self.nz)
         print("  ddl u            nca =", self.nca)
         print("  ddl lambda       nc  =", self.nc)
+        print("  triangles        nel =", self.n_elements)
         print("  aretes : internes", np.sum(self.kind == INTERNE),
               "| Neumann", np.sum(self.kind == NEUMANN),
               "| Dirichlet", np.sum(self.kind == DIRICHLET),

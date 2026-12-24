@@ -22,7 +22,7 @@ def to_cvx(M):
     return spmatrix(M.data.tolist(), M.row.tolist(), M.col.tolist(), M.shape)
 
 
-def solve_qp(S, B, C, F, c, d_h, mu, tol=1e-9, verbose=False):
+def solve_qp(S, B, C, F, c, d_h, mu, tol=1e-9, verbose=True):
     """
     P = [[S, 0], [0, 0]],  q = (-mu c, -d_h)
     A = [B  C],            b = F
@@ -103,7 +103,6 @@ def solve_socp(S, B, C, F, c, d_h, mu, tol=1e-9, verbose=False):
     U = -np.array(sol["y"]).ravel()
     return z, lam, U, sol["status"]
 
-
 def complementary_energy(S, c, d_h, mu, z, lam):
     """Pi^c = 1/2 z^T S z - mu c^T z - d_h^T lambda."""
     return 0.5 * z @ (S @ z) - mu * c @ z - d_h @ lam
@@ -120,7 +119,7 @@ def check_kkt(S, B, C, F, c, d_h, mu, z, lam, U):
     res = {}
     res["equilibre"] = np.linalg.norm(B @ z + C @ lam - F)
     res["compatibilite"] = np.linalg.norm(S @ z - B.T @ U - mu * c)
-    res["max lambda"] = lam.max()
-    res["min g_h"] = g.min()
+    #res["max lambda"] = lam.max()
+    #res["min g_h"] = g.min()
     res["lambda^T g_h"] = lam @ g
     return res, g
