@@ -13,8 +13,7 @@ import numpy as np
 from modules2D import (load_mesh, subdivide, compliance, assemble_S, DofMap,
                        build_equilibrium, contact_operator, build_initial_gap,
                        contact_mass, contact_cone, check_contact_operator,
-                       solve_qp, solve_socp, complementary_energy, check_kkt,
-                       N_P, traction_operator, write_msh)
+                       solve_qp, complementary_energy, check_kkt, write_msh)
 from modules2D.shapes import SEG_T, SEG_W
 
 E = 21.5
@@ -64,13 +63,13 @@ def SimulContact(muvalues):
         np.save("Results/ForPressures/forces_mu%.2f.npy" % mu, forces)
         np.save("Results/ForPressures/lambda_mu%.2f.npy" % mu, lam)
 
-        """
+        
         # conditions d'optimalité (QP)
         res, g = check_kkt(S, B, C, F, c, d_h, mu, z, lam, U)
         print("[4] KKT (QP)")
         for key in res:
             print("    %-15s %.2e" % (key, res[key]))
-        """
+        
         # valeurs aux noeuds de contact
         print("\n     x        d        lambda    forces       g_h")
         x = mesh.nodes[dm.up_nodes, 0]
@@ -80,8 +79,7 @@ def SimulContact(muvalues):
 
     
 if __name__ == "__main__":
-    # python Run_contact_EFEM.py 0.2 0.3 0.4  -> list valeurs de mu entrées en ligne de commande
-    # python Run_contact_EFEM.py              -> mu_values du code
+    
     if len(sys.argv) > 1:
         mus = []
         for a in sys.argv[1:]:

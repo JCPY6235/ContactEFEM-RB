@@ -14,15 +14,17 @@ Pour les comparer, on prend un champ nodal continu u_n et on recopie ses valeurs
 Restreint aux déplacements continus, l'opérateur de contact de l'EFEM est donc exactement la contrainte nodale G de la formulation en déplacement, pondérée par la masse M_c et au signe près.
 
 
-## S'il y avait de traction, je fait juste
-
-def traction(tag, x, n):
-    if tag == 3:                       # ton bord de Neumann
-        return np.array([0.0, -1.0])
-    return np.zeros(2)
-
-
-B, F, c = build_equilibrium(mesh, dm, u_D=u_D, traction=traction)
 
 
 
+
+les requêtes "equilibrium finite element" AND ("reduced basis" OR "model order reduction") et "stress-based" AND contact AND "reduced order" ;
+
+
+## détails sur les normaux pour la gestion du contact condition
+
+"vertical"   : nu_up = (0, -1),        nu_low = (0, +1)
+        "normale"    : nu_up = n_up,           nu_low = n_low
+        "maitre"     : nu_up = n_up,           nu_low = -n_up
+        "symetrique" : nu_up = nbar,           nu_low = -nbar,
+                       nbar = (n_up - n_low) / |n_up - n_low|

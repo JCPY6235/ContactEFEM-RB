@@ -4,9 +4,9 @@ contact C, jeu initial d_h, masse M_c, cône G, h.
 
 Sur chaque arête libre, contre les fonctions de N_u :
     INT N_u^T (sigma n) ds - INT N_u^T lambda nu ds = INT N_u^T tbar ds
-Direction de contact verticale, commune aux deux corps : nu = (0, -1) sur
-l'arête haute, (0, +1) sur l'arête basse ; le jeu d est mesuré dans la même
-direction.
+Direction de contact nu (voir contact_direction) : verticale par défaut,
+nu = (0, -1) sur l'arête haute, (0, +1) sur l'arête basse ; le jeu d est
+mesuré dans la même direction.
 """
 
 import numpy as np
@@ -107,13 +107,65 @@ def contact_index(mesh, dm):
     return index_up, edge_number
 
 
-def contact_operator(mesh, dm):
+def contact_direction(mesh, e_up, e_low, direction):
+    """
+    Directions de contact (nu_up, nu_low) sur une paire d'arêtes :
+
+        "vertical"   : nu_up = (0, -1),        nu_low = (0, +1)
+        "normale"    : nu_up = n_up,           nu_low = n_low
+        "maitre"     : nu_up = n_up,           nu_low = -n_up
+        "symetrique" : nu_up = nbar,           nu_low = -nbar,
+                       nbar = (n_up - n_low) / |n_up - n_low|
+
+    n_up, n_low : normales sortantes des deux arêtes.
+    """
+    n_up = mesh.outward_normal(e_up, mesh.edge_elements[e_up, 0])
+    n_low = mesh.outward_normal(e_low, mesh.edge_elements[e_low, 0])
+
+    if direction == "vertical":
+        nu_up = np.array([0.0, -1.0])
+        nu_low = np.array([0.0, 1.0])
+    elif direction == "normale":
+        nu_up = n_up
+        nu_low = n_low
+    elif direction == "maitre":
+        nu_up = n_up
+        nu_low = -n_up
+    elif direction == "symetrique":
+        nbar = (n_up - n_low) / np.linalg.norm(n_up - n_low)
+        nu_up = nbar
+        nu_low = -nbar
+    else:
+        raise ValueError("direction inconnue : " + str(direction))
+    return nu_up, nu_low
+
+
+def contact_pair(mesh, dm, e_up, index_up, edge_number):
+    """
+    Pour une arête haute e_up = (a, b) : positions ia, ib de a et b dans la
+    liste des noeuds de contact, arête basse appariée e_low, et sens de
+    parcours de e_low par rapport à e_up.
+    """
+    a, b = mesh.edges[e_up]
+    ia = index_up[a]
+    ib = index_up[b]
+    la = dm.low_nodes[ia]
+    lb = dm.low_nodes[ib]
+    e_low = edge_number[(min(la, lb), max(la, lb))]
+    same_direction = (mesh.edges[e_low][0] == la)
+    return ia, ib, e_low, same_direction
+
+
+def contact_operator(mesh, dm, direction="vertical"):
     """
     Assemble C (nca, nc), arête de contact par arête.
 
     Pour une arête haute (a, b) : ia, ib sont les positions de a et b dans la
     liste des noeuds de contact ; l'arête basse appariée joint low[ia] et
     low[ib]. Les intégrales sont prises sur l'arête haute.
+
+    direction : "vertical", "normale", "maitre" ou "symetrique"
+                (voir contact_direction)
     """
     index_up, edge_number = contact_index(mesh, dm)
     C = sp.lil_matrix((dm.nca, dm.nc))
@@ -122,17 +174,14 @@ def contact_operator(mesh, dm):
         if mesh.edge_tag[e_up] != dm.tag_up:
             continue
 
-        a, b = mesh.edges[e_up]
-        ia = index_up[a]
-        ib = index_up[b]
-        la = dm.low_nodes[ia]
-        lb = dm.low_nodes[ib]
-        e_low = edge_number[(min(la, lb), max(la, lb))]
-        same_direction = (mesh.edges[e_low][0] == la)
-
+        ia, ib, e_low, same_direction = contact_pair(mesh, dm, e_up,
+                                                     index_up, edge_number)
         rows_up = dm.u_dofs(e_up)
         rows_low = dm.u_dofs(e_low)
         L = mesh.edge_length(e_up)
+
+        # direction de contact sur chaque arête
+        nu_up, nu_low = contact_direction(mesh, e_up, e_low, direction)
 
         for k in range(2):
             t = SEG_T[k]
@@ -141,28 +190,104 @@ def contact_operator(mesh, dm):
                 t_low = t
             else:
                 t_low = 1.0 - t
-            Nuy_up = N_u(t)[1]            # ligne u_y de N_u sur l'arête haute
-            Nuy_low = N_u(t_low)[1]       # ligne u_y de N_u sur l'arête basse
-            phi = [1.0 - t, t]            # phi_ia et phi_ib au point de Gauss
+            Nnu_up = N_u(t).T @ nu_up          # N_u^T nu sur l'arête haute (4,)
+            Nnu_low = N_u(t_low).T @ nu_low    # N_u^T nu sur l'arête basse (4,)
+            phi = [1.0 - t, t]                 # phi_ia et phi_ib au point de Gauss
 
             for j, i in [(0, ia), (1, ib)]:
                 for r in range(NDOF_U):
-                    # C = - INT N_u^T nu phi_i,  nu = (0, -1) en haut, (0, +1) en bas
-                    C[rows_up[r], i] += w * phi[j] * Nuy_up[r]
-                    C[rows_low[r], i] -= w * phi[j] * Nuy_low[r]
+                    # C = - INT N_u^T nu phi_i
+                    C[rows_up[r], i] -= w * phi[j] * Nnu_up[r]
+                    C[rows_low[r], i] -= w * phi[j] * Nnu_low[r]
 
     return C.tocsr()
 
 
-def build_initial_gap(mesh, dm):
+def contact_trace(mesh, dm, z, direction="vertical"):
+    """
+    Trace de sigma_h sur le bord de contact, projetée sur la direction de
+    contact nu de chaque arête (même choix que dans contact_operator) :
+
+        (sigma_h n) . nu   aux noeuds de contact, moyenné sur les arêtes
+                           (haut et bas) qui touchent le noeud
+
+    Doit redonner lambda.  direction : "vertical", "normale", "maitre" ou
+    "symetrique".
+    """
+    index_up, edge_number = contact_index(mesh, dm)
+
+    # position de chaque noeud de contact dans lambda (haut et bas)
+    index = {}
+    for i in range(dm.nc):
+        index[dm.up_nodes[i]] = i
+        index[dm.low_nodes[i]] = i
+
+    trace = np.zeros(dm.nc)
+    count = np.zeros(dm.nc)
+    for e_up in range(mesh.n_edges):
+        if mesh.edge_tag[e_up] != dm.tag_up:
+            continue
+
+        # arête basse appariée et directions de contact de la paire
+        ia, ib, e_low, _ = contact_pair(mesh, dm, e_up,
+                                                     index_up, edge_number)
+        nu_up, nu_low = contact_direction(mesh, e_up, e_low, direction)
+
+        for ied, nu in [(e_up, nu_up), (e_low, nu_low)]:
+            iel = mesh.edge_elements[ied, 0]      # arête de bord : un seul triangle
+            T = traction_operator(mesh.outward_normal(ied, iel))
+            x0 = mesh.nodes[mesh.elements[iel][0]]
+            zK = z[dm.sigma_dofs(iel)]
+
+            for v in mesh.edges[ied]:
+                x = mesh.nodes[v]
+                sn = T @ N_P(x - x0) @ zK       
+                trace[index[v]] += sn @ nu
+                count[index[v]] += 1
+    trace = trace / count
+    return trace
+
+
+def build_initial_gap(mesh, dm, direction="vertical"):
     """
     Vecteur d_h (nc,) du terme de jeu :  INT_Gammac lambda_h d ds = d_h^T lambda.
 
-    Le jeu initial est connu aux paires de noeuds, d_i = y(up_i) - y(low_i),
-    et interpolé linéairement sur chaque arête, d'où d_h = M_c d.
+    Sur chaque paire d'arêtes, le jeu est mesuré le long de -nu_up (la même
+    direction que dans C) :
+
+        d(t) = (x_up(t) - x_low(t)) . (-nu_up),   (d_h)_i = INT phi_i d ds
+
+    x_up(t), x_low(t) : points des deux arêtes au même paramètre t.
+    En "vertical", d = y_up - y_low et on retrouve d_h = M_c d.
+    En "normale", nu_low n'est pas -nu_up : on garde -nu_up par convention.
     """
-    d = mesh.nodes[dm.up_nodes, 1] - mesh.nodes[dm.low_nodes, 1]
-    return contact_mass(mesh, dm) @ d
+    index_up, edge_number = contact_index(mesh, dm)
+    d_h = np.zeros(dm.nc)
+
+    for e_up in range(mesh.n_edges):
+        if mesh.edge_tag[e_up] != dm.tag_up:
+            continue
+
+        ia, ib, e_low, same_direction = contact_pair(mesh, dm, e_up,
+                                                     index_up, edge_number)
+        nu_up, nu_low = contact_direction(mesh, e_up, e_low, direction)
+        L = mesh.edge_length(e_up)
+
+        # extrémités des deux arêtes, rangées dans le même ordre (ia, ib)
+        xa_up = mesh.nodes[dm.up_nodes[ia]]
+        xb_up = mesh.nodes[dm.up_nodes[ib]]
+        xa_low = mesh.nodes[dm.low_nodes[ia]]
+        xb_low = mesh.nodes[dm.low_nodes[ib]]
+
+        for k in range(2):
+            t = SEG_T[k]
+            w = SEG_W[k] * L
+            x_up = (1.0 - t) * xa_up + t * xb_up
+            x_low = (1.0 - t) * xa_low + t * xb_low
+            d = (x_up - x_low) @ (-nu_up)
+            d_h[ia] += w * (1.0 - t) * d
+            d_h[ib] += w * t * d
+    return d_h
 
 
 def contact_mass(mesh, dm):
@@ -217,3 +342,12 @@ def check_contact_operator(mesh, dm, C, G):
         u[rows] = [un[2 * p], un[2 * p + 1], un[2 * q], un[2 * q + 1]]
     ref = -contact_mass(mesh, dm) @ (G @ un)
     return np.linalg.norm(C.T @ u - ref) / np.linalg.norm(ref)
+
+def count_active(lam, tol=1e-6):
+    """
+    Nombre de contacts actifs : lambda_i < -tol * max|lambda|.
+    Retourne (nombre d'actifs, nombre de points de contact, masque des actifs).
+    """
+    actifs = lam < -tol * np.abs(lam).max()
+    return actifs.sum(), actifs
+
